@@ -294,7 +294,7 @@ namespace ksmaudio::AudioEffect
 		std::string_view off, onMin, onMax;
 
 		const auto gtPos = value.find('>');
-		const std::size_t searchStart = (gtPos == std::string_view::npos) ? 0 : gtPos + 2;
+		const std::size_t searchStart = ((gtPos == std::string_view::npos) ? 0 : gtPos + 1/*'>'*/) + 1/*'-'*/;
 		const auto dashPos = value.find('-', searchStart);
 
 		if (gtPos != std::string_view::npos && dashPos != std::string_view::npos && dashPos > gtPos)
@@ -311,21 +311,10 @@ namespace ksmaudio::AudioEffect
 		}
 		else if (dashPos != std::string_view::npos)
 		{
-			// OnMin-OnMaxまたは負数
-			const auto beforeDash = value.substr(0, dashPos);
-			if (!beforeDash.empty())
-			{
-				off = beforeDash;
-				onMin = off;
-				onMax = value.substr(dashPos + 1);
-			}
-			else
-			{
-				// 負数
-				off = value;
-				onMin = off;
-				onMax = off;
-			}
+			// OnMin-OnMax
+			off = value.substr(0, dashPos);
+			onMin = off;
+			onMax = value.substr(dashPos + 1);
 		}
 		else
 		{
