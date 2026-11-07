@@ -331,9 +331,8 @@ namespace ksmaudio
 		}
 		else
 		{
-			// 100%超の場合はフェード係数1.0、100%以下の場合はm_volume
-			const float attribVol = m_volume > 1.0 ? 1.0f : static_cast<float>(m_volume);
-			BASS_ChannelSetAttribute(m_hStream, BASS_ATTRIB_VOL, attribVol);
+			// ミュート中に変更された音量を反映
+			applyVolume();
 		}
 	}
 

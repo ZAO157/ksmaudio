@@ -409,11 +409,13 @@ namespace ksmaudio
 			{
 				m_attribVol = 0.0f;
 			}
-			else
-			{
-				m_attribVol = m_volume > 1.0 ? 1.0f : static_cast<float>(m_volume);
-			}
 			web::Engine().unlock();
+
+			if (!muted)
+			{
+				// ミュート中に変更された音量を反映
+				applyVolume();
+			}
 		}
 
 		void slideAttribVol(float from, float to, double durationSec)
