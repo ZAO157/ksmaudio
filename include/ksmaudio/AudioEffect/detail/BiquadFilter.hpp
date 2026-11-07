@@ -21,6 +21,12 @@ namespace ksmaudio::AudioEffect::detail
             return (std::max)(q, T{ 0.01 });
         }
 
+        // bandwidthが負だと発散するため、下限を設ける
+        static T ClampBandwidth(T bandwidth)
+        {
+            return (std::max)(bandwidth, T{ 0.1 });
+        }
+
         T m_a0 = T{ 1 };
         T m_a1 = T{ 0 };
         T m_a2 = T{ 0 };
@@ -125,6 +131,7 @@ namespace ksmaudio::AudioEffect::detail
         void setPeakingFilter(T freq, T bandwidth, T gainDb, T sampleRate)
         {
             freq = ClampFreqBelowNyquist(freq, sampleRate);
+            bandwidth = ClampBandwidth(bandwidth);
 
             const T omega = std::numbers::pi_v<T> * 2 * freq / sampleRate;
             const T alpha = std::sin(omega) * std::sinh(std::log(T{ 2 }) / 2 * bandwidth * omega / std::sin(omega));

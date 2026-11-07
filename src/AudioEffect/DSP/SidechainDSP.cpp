@@ -1,5 +1,6 @@
 #include "ksmaudio/AudioEffect/DSP/SidechainDSP.hpp"
 #include <cmath>
+#include <algorithm>
 
 namespace ksmaudio::AudioEffect
 {
@@ -37,6 +38,10 @@ namespace ksmaudio::AudioEffect
 
 		assert(dataSize % m_info.numChannels == 0);
 		const std::size_t numFrames = dataSize / m_info.numChannels;
+
+		// ratioが1未満だと増幅、0だとゼロ除算になるため、下限を設ける
+		const float ratio = (std::max)(params.ratio, 1.0f);
+
 		for (std::size_t i = 0; i < numFrames; ++i)
 		{
 			if (m_framesUntilTrigger >= 0)
@@ -54,7 +59,7 @@ namespace ksmaudio::AudioEffect
 			}
 
 			const float scale = getScale();
-			const float scaleWithRatio = std::lerp(scale, 1.0f, 1.0f / params.ratio);
+			const float scaleWithRatio = std::lerp(scale, 1.0f, 1.0f / ratio);
 			for (std::size_t channel = 0; channel < m_info.numChannels; ++channel)
 			{
 				*pData *= scaleWithRatio;
