@@ -277,7 +277,7 @@ namespace ksmaudio::AudioEffect
 		{ ParamID::kPitch, Type::kPitch },
 		{ ParamID::kQ, Type::kFloat },
 		{ ParamID::kRate, Type::kRate },
-		{ ParamID::kRatio, Type::kInt },
+		{ ParamID::kRatio, Type::kFloat },
 		{ ParamID::kReduction, Type::kSample },
 		{ ParamID::kReleaseTime, Type::kLength },
 		{ ParamID::kSpeed, Type::kRate },
