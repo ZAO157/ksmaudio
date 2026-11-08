@@ -33,7 +33,7 @@ namespace ksmaudio::AudioEffect
 
 		// gate
 		const std::vector<ParamSpec> s_gateParams = {
-			{ ParamID::kWaveLength, "wave_length", Type::kLength, "0" },
+			{ ParamID::kWaveLength, "wave_length", Type::kWaveLength, "0" },
 			{ ParamID::kRate, "rate", Type::kRate, "50%" },
 			{ ParamID::kMix, "mix", Type::kRate, "0%>90%" },
 		};
@@ -78,7 +78,7 @@ namespace ksmaudio::AudioEffect
 
 		// wobble
 		const std::vector<ParamSpec> s_wobbleParams = {
-			{ ParamID::kWaveLength, "wave_length", Type::kLength, "0" },
+			{ ParamID::kWaveLength, "wave_length", Type::kWaveLength, "0" },
 			{ ParamID::kFreq1, "freq_1", Type::kFreq, "500Hz" },
 			{ ParamID::kFreq2, "freq_2", Type::kFreq, "20000Hz" },
 			{ ParamID::kQ, "q", Type::kFloat, "1.414" },
@@ -120,7 +120,7 @@ namespace ksmaudio::AudioEffect
 			{ ParamID::kV, "v", Type::kRate, "0%-100%" },
 			{ ParamID::kFreq, "freq", Type::kFreq, "50Hz" },
 			{ ParamID::kFreqMax, "freq_max", Type::kFreq, "9000Hz" },
-			{ ParamID::kBandwidth, "bandwidth", Type::kFloat, "0.5" },
+			{ ParamID::kBandwidth, "bandwidth", Type::kFloat, "1.2" },
 			{ ParamID::kGain, "gain", Type::kRate, "50%" },
 			{ ParamID::kMix, "mix", Type::kRate, "0%>100%" },
 		};
@@ -130,7 +130,7 @@ namespace ksmaudio::AudioEffect
 			{ ParamID::kV, "v", Type::kRate, "0%-100%" },
 			{ ParamID::kFreq, "freq", Type::kFreq, "100Hz" },
 			{ ParamID::kFreqMax, "freq_max", Type::kFreq, "2200Hz" },
-			{ ParamID::kQ, "q", Type::kFloat, "1.414" },
+			{ ParamID::kQ, "q", Type::kFloat, "5.0" },
 			{ ParamID::kMix, "mix", Type::kRate, "0%>100%" },
 		};
 
@@ -139,7 +139,7 @@ namespace ksmaudio::AudioEffect
 			{ ParamID::kV, "v", Type::kRate, "0%-100%" },
 			{ ParamID::kFreq, "freq", Type::kFreq, "15000Hz" },
 			{ ParamID::kFreqMax, "freq_max", Type::kFreq, "800Hz" },
-			{ ParamID::kQ, "q", Type::kFloat, "1.414" },
+			{ ParamID::kQ, "q", Type::kFloat, "3.6" },
 			{ ParamID::kMix, "mix", Type::kRate, "0%>100%" },
 		};
 
