@@ -221,6 +221,7 @@ namespace ksmaudio::AudioEffect
 
 	inline const std::unordered_map<std::string, ParamID> kStrToParamID{
 		{ "attack_time", ParamID::kAttackTime },
+		{ "bandwidth", ParamID::kBandwidth },
 		{ "chunk_size", ParamID::kChunkSize },
 		{ "delay", ParamID::kDelay },
 		{ "depth", ParamID::kDepth },

@@ -21,10 +21,10 @@ namespace ksmaudio::AudioEffect::detail
             return (std::max)(q, T{ 0.01 });
         }
 
-        // bandwidthが負だと発散するため、下限を設ける
+        // bandwidthが負だと発散し、大きすぎるとsinhが溢れるため、仕様の範囲(0.1〜10.0)に丸める
         static T ClampBandwidth(T bandwidth)
         {
-            return (std::max)(bandwidth, T{ 0.1 });
+            return std::clamp(bandwidth, T{ 0.1 }, T{ 10.0 });
         }
 
         T m_a0 = T{ 1 };
@@ -133,17 +133,19 @@ namespace ksmaudio::AudioEffect::detail
             freq = ClampFreqBelowNyquist(freq, sampleRate);
             bandwidth = ClampBandwidth(bandwidth);
 
-            const T omega = std::numbers::pi_v<T> * 2 * freq / sampleRate;
-            const T alpha = std::sin(omega) * std::sinh(std::log(T{ 2 }) / 2 * bandwidth * omega / std::sin(omega));
-            const T A = std::pow(T{ 10 }, gainDb / 40);
+            // ナイキスト周波数付近ではsinhがfloatの範囲を超えるため、係数はdoubleで求めてa0で正規化してから格納する
+            const double omega = std::numbers::pi * 2 * freq / sampleRate;
+            const double alpha = std::sin(omega) * std::sinh(std::log(2.0) / 2 * bandwidth * omega / std::sin(omega));
+            const double A = std::pow(10.0, gainDb / 40);
 
-            const T cosOmega = std::cos(omega);
-            m_a0 = T{ 1 } + alpha / A;
-            m_a1 = -T{ 2 } * cosOmega;
-            m_a2 = T{ 1 } - alpha / A;
-            m_b0 = T{ 1 } + alpha * A;
-            m_b1 = -T{ 2 } * cosOmega;
-            m_b2 = T{ 1 } - alpha * A;
+            const double cosOmega = std::cos(omega);
+            const double a0 = 1 + alpha / A;
+            m_a0 = T{ 1 };
+            m_a1 = static_cast<T>(-2 * cosOmega / a0);
+            m_a2 = static_cast<T>((1 - alpha / A) / a0);
+            m_b0 = static_cast<T>((1 + alpha * A) / a0);
+            m_b1 = static_cast<T>(-2 * cosOmega / a0);
+            m_b2 = static_cast<T>((1 - alpha * A) / a0);
         }
 
         void setAllPassFilter(T freq, T q, T sampleRate)
