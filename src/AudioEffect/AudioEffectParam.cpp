@@ -255,23 +255,20 @@ namespace ksmaudio::AudioEffect
 				//   < 0: quantized (-real_value - 48)
 				{
 					const float value = StofFinite(str);
-					if ((value >= -48.0f) && (value <= 48.0f))
-					{
-						if (str.find('.') != std::string::npos)
-						{
-							return value + 48.0f;
-						}
-						else
-						{
-							return -(value + 48.0f);
-						}
-					}
-					else
+					if (value < -48.0f || value > 48.0f)
 					{
 						std::cerr << "[ksmaudio warning] pitch value out of range (-48.0-48.0): " << value << std::endl;
 					}
+					const float pitch = std::clamp(value, -48.0f, 48.0f);
+					if (str.find('.') != std::string::npos)
+					{
+						return pitch + 48.0f;
+					}
+					else
+					{
+						return -(pitch + 48.0f);
+					}
 				}
-				return 0.0f;
 
 			case Type::kInt:
 				return static_cast<float>(std::stoi(str));
