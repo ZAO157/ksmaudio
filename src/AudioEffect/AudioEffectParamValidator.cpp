@@ -60,7 +60,7 @@ namespace ksmaudio::AudioEffect
 				if (std::regex_match(valueStr, matchFrac, reFrac))
 				{
 					int denom = 0;
-					if (ParseInt(matchFrac[1].str(), denom) && denom < 1)
+					if (!ParseInt(matchFrac[1].str(), denom) || denom < 1)
 					{
 						result.isValid = false;
 						result.errorMessage = "Denominator must be >= 1";
@@ -68,8 +68,16 @@ namespace ksmaudio::AudioEffect
 					return result;
 				}
 
-				if (std::regex_match(valueStr, reMs) || std::regex_match(valueStr, reSec))
+				std::smatch matchTime;
+				if (std::regex_match(valueStr, matchTime, reMs) || std::regex_match(valueStr, matchTime, reSec))
 				{
+					double v = 0.0;
+					ParseDouble(matchTime[1].str(), v);
+					if (v < 0.0)
+					{
+						result.isValid = false;
+						result.errorMessage = "Value must be >= 0";
+					}
 					return result;
 				}
 
@@ -133,7 +141,7 @@ namespace ksmaudio::AudioEffect
 				if (std::regex_match(valueStr, matchFrac, reFrac))
 				{
 					int denom = 0;
-					if (ParseInt(matchFrac[1].str(), denom) && denom < 1)
+					if (!ParseInt(matchFrac[1].str(), denom) || denom < 1)
 					{
 						result.isValid = false;
 						result.errorMessage = "Denominator must be >= 1";
