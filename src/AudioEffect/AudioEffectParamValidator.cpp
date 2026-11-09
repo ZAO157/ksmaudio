@@ -3,6 +3,7 @@
 #include <regex>
 #include <cstdlib>
 #include <cerrno>
+#include <climits>
 
 namespace ksmaudio::AudioEffect
 {
@@ -33,6 +34,11 @@ namespace ksmaudio::AudioEffect
 			long value = std::strtol(str.c_str(), &end, 10);
 			if (errno != 0 || end != str.c_str() + str.size())
 			{
+				return false;
+			}
+			if (value < INT_MIN || value > INT_MAX)
+			{
+				// longがintより大きい環境での桁あふれ
 				return false;
 			}
 			outValue = static_cast<int>(value);
