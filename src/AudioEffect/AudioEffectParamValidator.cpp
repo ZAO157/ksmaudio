@@ -9,7 +9,7 @@ namespace ksmaudio::AudioEffect
 {
 	namespace
 	{
-		// doubleをパース
+		// doubleをパース(floatの範囲を超える値は失敗)
 		bool ParseDouble(const std::string& str, double& outValue)
 		{
 			if (str.empty())
@@ -19,7 +19,13 @@ namespace ksmaudio::AudioEffect
 			char* end = nullptr;
 			errno = 0;
 			outValue = std::strtod(str.c_str(), &end);
-			return errno == 0 && end == str.c_str() + str.size();
+			if (errno != 0 || end != str.c_str() + str.size())
+			{
+				return false;
+			}
+			errno = 0;
+			std::strtof(str.c_str(), nullptr);
+			return errno == 0;
 		}
 
 		// intをパース
@@ -78,8 +84,7 @@ namespace ksmaudio::AudioEffect
 				if (std::regex_match(valueStr, matchTime, reMs) || std::regex_match(valueStr, matchTime, reSec))
 				{
 					double v = 0.0;
-					ParseDouble(matchTime[1].str(), v);
-					if (v < 0.0)
+					if (!ParseDouble(matchTime[1].str(), v) || v < 0.0)
 					{
 						result.isValid = false;
 						result.errorMessage = "Value must be >= 0";
@@ -90,8 +95,7 @@ namespace ksmaudio::AudioEffect
 				if (std::regex_match(valueStr, reFloat))
 				{
 					double v = 0.0;
-					ParseDouble(valueStr, v);
-					if (v < 0.0)
+					if (!ParseDouble(valueStr, v) || v < 0.0)
 					{
 						result.isValid = false;
 						result.errorMessage = "Value must be >= 0";
@@ -170,8 +174,7 @@ namespace ksmaudio::AudioEffect
 				if (std::regex_match(valueStr, reFloat))
 				{
 					double v = 0.0;
-					ParseDouble(valueStr, v);
-					if (v < 0.0 || v > 1.0)
+					if (!ParseDouble(valueStr, v) || v < 0.0 || v > 1.0)
 					{
 						result.isValid = false;
 						result.errorMessage = "Value must be 0.0-1.0";
@@ -206,8 +209,7 @@ namespace ksmaudio::AudioEffect
 				if (std::regex_match(valueStr, matchKHz, reKHz))
 				{
 					double v = 0.0;
-					ParseDouble(matchKHz[1].str(), v);
-					if (v < 0.01 || v > 20.0)
+					if (!ParseDouble(matchKHz[1].str(), v) || v < 0.01 || v > 20.0)
 					{
 						result.isValid = false;
 						result.errorMessage = "Value must be 0.01-20.0kHz";
@@ -232,8 +234,7 @@ namespace ksmaudio::AudioEffect
 				}
 
 				double v = 0.0;
-				ParseDouble(valueStr, v);
-				if (v < -48.0 || v > 48.0)
+				if (!ParseDouble(valueStr, v) || v < -48.0 || v > 48.0)
 				{
 					result.isValid = false;
 					result.errorMessage = "Value must be -48.0 to 48.0";
@@ -258,7 +259,8 @@ namespace ksmaudio::AudioEffect
 			{
 				// 形式: [float]
 				static const std::regex re(R"(^(-?\d+\.?\d*|\d*\.?\d+)$)");
-				if (!std::regex_match(valueStr, re))
+				double v = 0.0;
+				if (!std::regex_match(valueStr, re) || !ParseDouble(valueStr, v))
 				{
 					result.isValid = false;
 					result.errorMessage = "Valid format: [float]";
@@ -270,7 +272,9 @@ namespace ksmaudio::AudioEffect
 			{
 				// 形式: [float]dB
 				static const std::regex re(R"(^(-?\d+\.?\d*|\d*\.?\d+)dB$)");
-				if (!std::regex_match(valueStr, re))
+				std::smatch match;
+				double v = 0.0;
+				if (!std::regex_match(valueStr, match, re) || !ParseDouble(match[1].str(), v))
 				{
 					result.isValid = false;
 					result.errorMessage = "Valid format: [float]dB";
