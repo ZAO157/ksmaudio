@@ -117,7 +117,7 @@ namespace ksmaudio::AudioEffect
 				}
 
 				int v = 0;
-				if (ParseInt(match[1].str(), v) && (v < 0 || v > 44100))
+				if (!ParseInt(match[1].str(), v) || v < 0 || v > 44100)
 				{
 					result.isValid = false;
 					result.errorMessage = "Value must be 0-44100";
@@ -159,7 +159,7 @@ namespace ksmaudio::AudioEffect
 				if (std::regex_match(valueStr, matchPercent, rePercent))
 				{
 					int v = 0;
-					if (ParseInt(matchPercent[1].str(), v) && (v < 0 || v > 100))
+					if (!ParseInt(matchPercent[1].str(), v) || v < 0 || v > 100)
 					{
 						result.isValid = false;
 						result.errorMessage = "Value must be 0-100";
@@ -194,7 +194,7 @@ namespace ksmaudio::AudioEffect
 				if (std::regex_match(valueStr, matchHz, reHz))
 				{
 					int v = 0;
-					if (ParseInt(matchHz[1].str(), v) && (v < 10 || v > 20000))
+					if (!ParseInt(matchHz[1].str(), v) || v < 10 || v > 20000)
 					{
 						result.isValid = false;
 						result.errorMessage = "Value must be 10-20000Hz";
@@ -245,7 +245,8 @@ namespace ksmaudio::AudioEffect
 			{
 				// 形式: [int]
 				static const std::regex re(R"(^-?\d+$)");
-				if (!std::regex_match(valueStr, re))
+				int v = 0;
+				if (!std::regex_match(valueStr, re) || !ParseInt(valueStr, v))
 				{
 					result.isValid = false;
 					result.errorMessage = "Valid format: [int]";
