@@ -55,4 +55,16 @@ namespace ksmaudio
 	/// @brief How early sound effects are started before their audible time, in seconds.
 	/// Official: fixed 70 ms on Windows, 35 ms elsewhere. KSM_LAZER_TIMING: KSM_LAZER_SE_LEAD_MS (same default).
 	double SELatencySec();
+
+	/// @brief Fast samples (KSM_LAZER_FAST_SE; Claude): sound effects mixed inside BASS's device mix and started on an
+	/// exact output frame. True while the mixer is attached (flag on and a floating-point device mix available).
+	[[nodiscard]]
+	bool FastSamplesActive();
+
+	/// @brief How far ahead chart-timed sounds should be handed to Sample::playAt (render-to-audible latency plus two
+	/// device periods), in seconds. Also refreshes the mixer's latency setting; call once per game frame.
+	double FastSamplesLookaheadSec();
+
+	/// @brief Drops the fast samples' pending (not yet started) sounds; call on pause and seek. No-op without them.
+	void CancelScheduledSounds();
 }

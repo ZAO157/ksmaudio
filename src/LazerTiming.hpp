@@ -13,6 +13,11 @@
 //                         Music and sound effects leave through the same device (and the same master limiter), so
 //                         their device latency cancels; the lead is an empirical value: calibrate it by ear
 //                         (the in-game audio offset shifts it too).
+//   KSM_LAZER_FAST_SE     (default false) fast samples (FastSampleMixer.hpp): sound effects are mixed inside BASS's
+//                         device mix (before the master limiter) and chart-timed ones start on their exact frame.
+//                         Use with KSM_LAZER_TIMING (its interpolated music clock); independent of it otherwise.
+//                         Render-to-audible latency = SE lead - half a device period + trim.
+//   KSM_LAZER_SE_TRIM_MS  (ms, default 0) shifts every chart-timed sound of the fast path (+ = later)
 #ifndef KSM_LAZER_TIMING
 #define KSM_LAZER_TIMING false
 #endif
@@ -31,4 +36,10 @@
 #else
 #define KSM_LAZER_SE_LEAD_MS 35
 #endif
+#endif
+#ifndef KSM_LAZER_FAST_SE
+#define KSM_LAZER_FAST_SE false
+#endif
+#ifndef KSM_LAZER_SE_TRIM_MS
+#define KSM_LAZER_SE_TRIM_MS 0
 #endif
