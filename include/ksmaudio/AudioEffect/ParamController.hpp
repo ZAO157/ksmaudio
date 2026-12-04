@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <map>
 #include <memory>
 #include <cassert>
@@ -32,12 +32,19 @@ namespace ksmaudio::AudioEffect
 
 		public:
 			explicit Timeline(const std::map<float, T>& map)
-				: m_map(std::make_shared<const std::map<float, T>>(map))
-				, m_cursorItr(m_map->cend()) // 最初の要素への到達も検出が必要のため、初期値はcbeginではなくcendとする
-				, m_nextCursorItr(m_map->cbegin())
+				: m_map(std::make_shared<const std::map<float, T>>(map)), m_cursorItr(m_map->cend()) // 最初の要素への到達も検出が必要のため、初期値はcbeginではなくcendとする
+				  ,
+				  m_nextCursorItr(m_map->cbegin())
 			{
 			}
 
+			void rewind(float timeSec)
+			{
+				m_cursorItr = m_map->cend();
+				m_nextCursorItr = m_map->cbegin();
+				m_timeSec = kPastTimeSec;
+				update(timeSec);
+			}
 			bool update(float timeSec)
 			{
 				if (timeSec < m_timeSec) [[unlikely]]
@@ -81,9 +88,9 @@ namespace ksmaudio::AudioEffect
 	class ParamController
 	{
 	private:
-		const ParamValueSetDict m_baseParams; // For "def" in kson
+		const ParamValueSetDict m_baseParams;										// For "def" in kson
 		std::unordered_map<ParamID, detail::Timeline<ValueSet>> m_baseParamChanges; // For "param_change" in kson
-		ParamValueSetDict m_overrideParams; // For "long_event" in kson
+		ParamValueSetDict m_overrideParams;											// For "long_event" in kson
 
 		ParamValueSetDict m_currentParams;
 
@@ -95,9 +102,10 @@ namespace ksmaudio::AudioEffect
 
 	public:
 		ParamController(const ParamValueSetDict& baseParams,
-			const std::unordered_map<ParamID, std::map<float, ValueSet>>& baseParamChanges);
+						const std::unordered_map<ParamID, std::map<float, ValueSet>>& baseParamChanges);
 
 		bool update(float timeSec);
+		void rewind(float timeSec);
 
 		void setOverrideParams(const ParamValueSetDict& overrideParams);
 

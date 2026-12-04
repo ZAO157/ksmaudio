@@ -1,16 +1,30 @@
-#pragma once
+﻿#pragma once
 #include <memory>
 #include <vector>
 #include <string>
 #include <chrono>
 #include <optional>
+#include <map>
+#include <cstdint>
 #include "ksmaudio/Backend.hpp"
 #include "ksmaudio/AudioEffect/AudioEffect.hpp"
 
 namespace ksmaudio
 {
+	class BgmCompressor;
 	using SecondsF = std::chrono::duration<double>;
 	using Duration = SecondsF;
+
+	struct AudioClockSnapshot
+	{
+		double renderPositionSec = 0;
+		double audiblePositionSec = 0;
+		std::uint64_t outputFrame = 0;
+		std::uint64_t generation = 0;
+		bool valid = false;
+		bool playing = false;
+		double sinceCallbackSec = 0;
+	};
 
 	class Stream
 	{
@@ -18,13 +32,34 @@ namespace ksmaudio
 #ifdef KSMAUDIO_BACKEND_BASS
 		std::unique_ptr<std::vector<char>> m_preloadedBinary;
 		std::optional<HSTREAM> m_hStreamSource; // テンポ変更時のみ使用
-		HSTREAM m_hStream;
+		HSTREAM m_hStream = 0;
+		bool m_restorePlaying = false, m_restoreValid = false;
+		SecondsF m_restorePosition{ 0 };
+		mutable std::uint64_t m_generation = 0;
+		struct EffectRegistration
+		{
+			AudioEffect::IAudioEffect* effect;
+			int priority;
+			HDSP native;
+		};
+		mutable std::map<HDSP, EffectRegistration> m_effects;
+		mutable HDSP m_nextEffect = 1;
+		void registerResource();
+		void releaseNative();
+		void rebuildNative();
 		double m_playbackSpeed;
 		BASS_CHANNELINFO m_info;
 		double m_volume;
 		bool m_muted;
 		bool m_decode;
+		std::string m_filePath;
+		bool m_compressor = false, m_preload = false, m_loop = false;
 		HFX m_hVolumeAmplifyFX = 0; // 100%超音量用のBASS_FX_BFX_VOLUMEエフェクト
+		std::unique_ptr<BgmCompressor> m_bgmCompressor; // music compressor (KSM_BGM_COMPRESSOR; null otherwise); same layout either way
+		// interpolated clock (KSM_LAZER_TIMING, non-ASIO; unused otherwise, same layout either way)
+		mutable double m_clockSec = 0.0;
+		mutable double m_clockRawSec = -1.0;
+		mutable std::chrono::steady_clock::time_point m_clockWall{};
 #else
 		class Impl;
 		std::unique_ptr<Impl> m_impl;
@@ -41,10 +76,14 @@ namespace ksmaudio
 
 		Stream& operator=(const Stream&) = delete;
 
-		// BASSバックエンドではムーブ元とムーブ先の両方でBASS_StreamFreeされるためムーブ禁止(Webバックエンドも揃えて禁止)
+#ifdef KSMAUDIO_BACKEND_BASS
+		// Research candidate: explicit ownership transfer; never default-move BASS handles.
+		Stream(Stream&& other) noexcept;
+		Stream& operator=(Stream&& other) noexcept;
+#else
 		Stream(Stream&&) = delete;
-
 		Stream& operator=(Stream&&) = delete;
+#endif
 
 		void play() const;
 
@@ -55,6 +94,8 @@ namespace ksmaudio
 		void updateManually() const;
 
 		SecondsF posSec() const;
+
+		AudioClockSnapshot clockSnapshot() const;
 
 		void seekPosSec(SecondsF time) const;
 

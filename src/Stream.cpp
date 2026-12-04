@@ -1,8 +1,24 @@
+﻿#include "ksmaudio/Diagnostics.hpp"
 #include "ksmaudio/Stream.hpp"
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <stdexcept>
 #include "ksmaudio/ksmaudio.hpp"
+#include "AsioOutput.hpp"
+#include "OutputResources.hpp"
+#include <utility>
+#include <cmath>
+#include "ksmaudio/BgmCompressor.hpp"
+#include "ksmaudio/DenormalGuard.hpp"
+#include "LazerTiming.hpp" // KSM_LAZER_TIMING / KSM_LAZER_BUFFER (non-ASIO only)
+
+// KSM_BGM_COMPRESSOR (default true): the music track compressor (BgmCompressor.hpp, Claude's model of Pro-C 3 with
+// ZAO's settings, threshold 0 dBFS) at the end of the music stream, then the 0.8 trim. false: the trim only.
+// Read only in this file (Stream.hpp has the same layout either way).
+#ifndef KSM_BGM_COMPRESSOR
+#define KSM_BGM_COMPRESSOR true
+#endif
 
 namespace
 {
@@ -12,33 +28,21 @@ namespace
 			std::u8string_view(reinterpret_cast<const char8_t*>(utf8Str.data()), utf8Str.size()));
 	}
 
-	// コンプレッサーのパラメータ値
-	// HSP版: https://github.com/kshootmania/ksm-v1/blob/461901f1e925cb8cb474fd02726084cfca9ec3d4/kshootmania.hsp#L792
-	// (音割れ改善のためにHSP版から変更している)
-	constexpr BASS_BFX_COMPRESSOR2 kCompressorFXParams
-	{
-		.fGain = 18.0f,
-		.fThreshold = -24.0f,
-		.fRatio = 5.0f,
-		.fAttack = 1.0f, // ※ms単位(44サンプル)
-		.fRelease = 20.0f, // ※ms単位(882サンプル)
-		.lChannel = BASS_BFX_CHANALL,
-	};
-
-	// コンプレッサーの前段の音量変更のパラメータ値
-	constexpr BASS_BFX_VOLUME kVolumeFXParams
-	{
-		.lChannel = BASS_BFX_CHANALL,
-		.fVolume = 0.1f,
-	};
+	// The official BASS_FX compressor (pre-volume 0.1, threshold -24 dB, ratio 5, attack 1 ms, release 20 ms, gain
+	// +18 dB; HSP version: kshootmania.hsp#L792) is replaced by BgmCompressor (KSM_BGM_COMPRESSOR) and the music trim.
 
 	// 各エフェクトの優先順位
 	constexpr int kCompressorFXPriority = 0;
 	constexpr int kVolumeAmplifyFXPriority = 5;
 	constexpr int kVolumeFXPriority = 10;
 
+	constexpr float kMusicTrim = 0.8f;   // about -1.94 dB music trim to restore upstream's music/hitsound balance
+
 	std::unique_ptr<std::vector<char>> Preload(const std::string& filePath)
 	{
+		ksmaudio::qa::Scope qaLoad{ "stream.file.preload", true };
+		const std::string_view file{ filePath };
+		ksmaudio::qa::Event("STREAM_LOAD", 0, 0, file.substr(file.find_last_of("/\\\\") + 1));
 		std::ifstream ifs(U8Path(filePath), std::ios::in | std::ios::binary);
 		if (!ifs)
 		{
@@ -54,9 +58,12 @@ namespace
 
 	HSTREAM LoadStream(const std::string& filePath, const std::vector<char>* pPreloadedBinary, bool loop, bool forTempo, bool decode)
 	{
+		ksmaudio::qa::Scope qaLoad{ "BASS_StreamCreateFile", true };
+		const std::string_view file{ filePath };
+		ksmaudio::qa::Event("STREAM_LOAD", 0, 0, file.substr(file.find_last_of("/\\\\") + 1));
 		const DWORD loopFlag = loop ? BASS_SAMPLE_LOOP : 0;
 		const DWORD decodeFlag = (forTempo || decode) ? BASS_STREAM_DECODE : 0;
-		const DWORD floatFlag = decode ? BASS_SAMPLE_FLOAT : 0;
+		const DWORD floatFlag = (decode || ksmaudio::IsASIOActive()) ? BASS_SAMPLE_FLOAT : 0;
 		if (pPreloadedBinary == nullptr)
 		{
 			const auto fsPath = U8Path(filePath);
@@ -70,7 +77,8 @@ namespace
 
 	HSTREAM CreateTempoStream(HSTREAM hSourceStream, double playbackSpeed)
 	{
-		HSTREAM hTempoStream = BASS_FX_TempoCreate(hSourceStream, 0);
+		ksmaudio::qa::Scope qaLoad{ "BASS_FX_TempoCreate", true };
+		HSTREAM hTempoStream = BASS_FX_TempoCreate(hSourceStream, ksmaudio::IsASIOActive() ? (BASS_STREAM_DECODE | BASS_SAMPLE_FLOAT) : 0);
 		const double tempo = (playbackSpeed - 1.0) * 100.0;
 		BASS_ChannelSetAttribute(hTempoStream, BASS_ATTRIB_TEMPO, static_cast<float>(tempo));
 		return hTempoStream;
@@ -84,8 +92,17 @@ namespace
 		return info;
 	}
 
+	void CALLBACK ProcessBgmCompressor(HDSP, DWORD, void* buffer, DWORD length, void* user)
+	{
+		const ksmaudio::detail::DenormalGuard denormalGuard;
+		auto* pCompressor = static_cast<ksmaudio::BgmCompressor*>(user);
+		pCompressor->process(static_cast<float*>(buffer), length / sizeof(float) / pCompressor->numChannels());
+	}
+
 	void ProcessAudioEffect(HDSP handle, DWORD channel, void* buffer, DWORD length, void* user)
 	{
+		ksmaudio::qa::Scope qaDSP{ "DSP.process" };
+		const ksmaudio::detail::DenormalGuard denormalGuard; // no subnormal stalls in the effects' filters after silence
 		const auto pAudioEffect = reinterpret_cast<ksmaudio::AudioEffect::IAudioEffect*>(user);
 		const auto pData = reinterpret_cast<float*>(buffer);
 		pAudioEffect->process(pData, length / sizeof(float));
@@ -93,11 +110,12 @@ namespace
 
 	double OutputDeviceLatencySec()
 	{
-		static const double latencySec = [] {
+		const double latencySec = []
+		{
 			BASS_INFO info{};
 			if (BASS_GetInfo(&info))
 			{
-				return info.latency / 1000.0;
+				return info.latency / 1000.0 + ksmaudio::detail::LimiterDelaySec();
 			}
 			return 0.0;
 		}();
@@ -129,36 +147,185 @@ namespace ksmaudio
 	}
 
 	Stream::Stream(const std::string& filePath, double volume, bool enableCompressor, bool preload, bool loop, double playbackSpeed, bool decode)
-		: m_preloadedBinary(preload ? Preload(filePath) : nullptr)
-		, m_hStreamSource(CreateSourceStream(m_preloadedBinary.get(), filePath, loop, playbackSpeed, decode))
-		, m_hStream(CreateMainStream(m_hStreamSource, m_preloadedBinary.get(), filePath, loop, playbackSpeed, decode))
-		, m_playbackSpeed(playbackSpeed)
-		, m_info(GetChannelInfo(m_hStream))
-		, m_volume(volume)
-		, m_muted(false)
-		, m_decode(decode)
+		: m_preloadedBinary((preload || IsASIOActive()) ? Preload(filePath) : nullptr), m_hStreamSource(CreateSourceStream(m_preloadedBinary.get(), filePath, loop, playbackSpeed, decode || IsASIOActive())), m_hStream(CreateMainStream(m_hStreamSource, m_preloadedBinary.get(), filePath, loop, playbackSpeed, decode || IsASIOActive())), m_playbackSpeed(playbackSpeed), m_info(GetChannelInfo(m_hStream)), m_volume(volume), m_muted(false), m_decode(decode), m_filePath(filePath), m_compressor(enableCompressor), m_preload(preload), m_loop(loop)
 	{
+		if (IsASIOActive() && !decode && m_hStream && !detail::AttachOutputChannel(m_hStream))
+		{
+			BASS_StreamFree(m_hStream);
+			m_hStream = 0;
+			if (m_hStreamSource)
+				qa::Call("BASS_StreamFree.source", *m_hStreamSource, [&]
+						 {
+							 return BASS_StreamFree(*m_hStreamSource);
+						 },
+						 []
+						 {
+							 return BASS_ErrorGetCode();
+						 });
+			throw std::runtime_error("Cannot attach audio stream to ASIO mixer");
+		}
+		registerResource();
 		// 音量を設定
 		applyVolume();
 
 		// コンプレッサーを適用
-		if (enableCompressor)
+		if (enableCompressor) {
+			int trimPriority = kVolumeFXPriority;
+			if constexpr (KSM_BGM_COMPRESSOR)
+			{
+				// BgmCompressor where the official compressor ran (after the effects and the volume FX), the trim after it
+				if (m_info.freq > 0 && m_info.chans > 0)
+				{
+					m_bgmCompressor = std::make_unique<BgmCompressor>(static_cast<double>(m_info.freq), static_cast<std::size_t>(m_info.chans));
+					if (BASS_ChannelSetDSP(m_hStream, ProcessBgmCompressor, m_bgmCompressor.get(), kCompressorFXPriority) != 0)
+					{
+						trimPriority = kCompressorFXPriority - 1;
+					}
+					else
+					{
+						m_bgmCompressor.reset();
+					}
+				}
+			}
+			const HFX hTrim = BASS_ChannelSetFX(m_hStream, BASS_FX_BFX_VOLUME, trimPriority);
+			const BASS_BFX_VOLUME trim{ .lChannel = BASS_BFX_CHANALL, .fVolume = kMusicTrim };
+			BASS_FXSetParameters(hTrim, &trim);
+		}
+		if constexpr (KSM_LAZER_TIMING)
 		{
-			const HFX hCompressorFX = BASS_ChannelSetFX(m_hStream, BASS_FX_BFX_COMPRESSOR2, kCompressorFXPriority);
-			BASS_FXSetParameters(hCompressorFX, &kCompressorFXParams);
-
-			const HFX hVolumeFX = BASS_ChannelSetFX(m_hStream, BASS_FX_BFX_VOLUME, kVolumeFXPriority);
-			BASS_FXSetParameters(hVolumeFX, &kVolumeFXParams);
+			if (!IsASIOActive() && !decode)
+			{
+				// short playback buffer (KSM_LAZER_MUSIC_BUFFER ms; 0 = unbuffered): effect changes are heard within it
+				BASS_ChannelSetAttribute(m_hStream, BASS_ATTRIB_BUFFER, KSM_LAZER_MUSIC_BUFFER / 1000.0f);
+			}
 		}
 	}
 
+	void Stream::registerResource()
+	{
+		detail::OutputResources()[this] = {
+			[this]
+			{
+				if (m_hStream)
+				{
+					m_restorePlaying = isPlaying();
+					m_restoreValid = true;
+					m_restorePosition = posSec();
+				}
+			},
+			[this]
+			{
+				releaseNative();
+			},
+			[this]
+			{
+				rebuildNative();
+			},
+			[this]
+			{
+				if (m_hStream)
+				{
+					seekPosSec(m_restorePosition);
+					if (m_restorePlaying)
+						play();
+				}
+			}
+		};
+	}
+	void Stream::releaseNative()
+	{
+		ksmaudio::qa::Scope qaScope{ "Stream.releaseNative", true };
+		OutputBatchLock callbackBoundary;
+		const std::string_view file{ m_filePath };
+		qa::Event("STREAM_RELEASE", m_hStream, 0, file.substr(file.find_last_of("/\\\\") + 1));
+		if (m_hStream)
+		{
+			detail::ForgetChannel(m_hStream);
+			const auto handle = std::exchange(m_hStream, 0);
+			qa::Call("BASS_StreamFree", handle, [&]
+					 {
+						 return BASS_StreamFree(handle);
+					 },
+					 []
+					 {
+						 return BASS_ErrorGetCode();
+					 });
+		}
+		if (m_hStreamSource)
+			qa::Call("BASS_StreamFree.source", *m_hStreamSource, [&]
+					 {
+						 return BASS_StreamFree(*m_hStreamSource);
+					 },
+					 []
+					 {
+						 return BASS_ErrorGetCode();
+					 });
+		m_hStreamSource.reset();
+		m_hVolumeAmplifyFX = 0;
+	}
+	void Stream::rebuildNative()
+	{
+		if (!m_restoreValid)
+			return;
+		const auto effects = m_effects;
+		const auto nextEffect = m_nextEffect;
+		const bool playing = m_restorePlaying, muted = m_muted;
+		const auto position = m_restorePosition;
+		Stream replacement(m_filePath, m_volume, m_compressor, m_preload, m_loop, m_playbackSpeed, m_decode);
+		if (!replacement.m_hStream)
+			throw std::runtime_error("Cannot reload audio stream: " + m_filePath);
+		*this = std::move(replacement);
+		m_restoreValid = true;
+		m_restorePlaying = playing;
+		m_restorePosition = position;
+		m_effects = effects;
+		m_nextEffect = nextEffect;
+		for (auto& [id, effect] : m_effects)
+		{
+			effect.native = BASS_ChannelSetDSP(m_hStream, ProcessAudioEffect, effect.effect, effect.priority);
+			if (!effect.native)
+				throw std::runtime_error("Cannot rebind audio DSP");
+		}
+		setMuted(muted);
+	}
 	Stream::~Stream()
 	{
-		BASS_StreamFree(m_hStream);
-		if (m_hStreamSource.has_value())
-		{
-			BASS_StreamFree(m_hStreamSource.value());
-		}
+		detail::OutputResources().erase(this);
+		releaseNative();
+	}
+	Stream::Stream(Stream&& other) noexcept
+	{
+		*this = std::move(other);
+	}
+	Stream& Stream::operator=(Stream&& other) noexcept
+	{
+		if (this == &other)
+			return *this;
+		releaseNative();
+		detail::OutputResources().erase(&other);
+		m_preloadedBinary = std::move(other.m_preloadedBinary);
+		m_hStreamSource = std::exchange(other.m_hStreamSource, std::nullopt);
+		m_hStream = std::exchange(other.m_hStream, 0);
+		m_filePath = std::move(other.m_filePath);
+		m_compressor = other.m_compressor;
+		m_preload = other.m_preload;
+		m_loop = other.m_loop;
+		m_playbackSpeed = other.m_playbackSpeed;
+		m_info = other.m_info;
+		m_volume = other.m_volume;
+		m_muted = other.m_muted;
+		m_decode = other.m_decode;
+		m_hVolumeAmplifyFX = std::exchange(other.m_hVolumeAmplifyFX, 0);
+		m_bgmCompressor = std::move(other.m_bgmCompressor); // heap object: the DSP's user pointer stays valid
+		m_clockRawSec = -1.0;
+		m_effects = std::move(other.m_effects);
+		m_nextEffect = other.m_nextEffect;
+		m_restorePlaying = other.m_restorePlaying;
+		m_restoreValid = other.m_restoreValid;
+		m_restorePosition = other.m_restorePosition;
+		m_generation = other.m_generation + 1;
+		registerResource();
+		return *this;
 	}
 
 	void Stream::applyVolume()
@@ -199,22 +366,27 @@ namespace ksmaudio
 
 	void Stream::play() const
 	{
-		BASS_ChannelPlay(m_hStream, FALSE);
+		++m_generation;
+		detail::PlayOutputChannel(m_hStream);
 	}
 
 	void Stream::pause() const
 	{
-		BASS_ChannelPause(m_hStream);
+		++m_generation;
+		detail::PauseOutputChannel(m_hStream);
 	}
 
 	void Stream::stop() const
 	{
-		BASS_ChannelStop(m_hStream);
+		ksmaudio::qa::Scope qaScope{ "Stream.stop", true };
+		++m_generation;
+		detail::StopOutputChannel(m_hStream);
 	}
 
 	void Stream::updateManually() const
 	{
-		BASS_ChannelUpdate(m_hStream, 0);
+		if (!IsASIOActive())
+			BASS_ChannelUpdate(m_hStream, 0);
 	}
 
 	SecondsF Stream::posSec() const
@@ -223,14 +395,69 @@ namespace ksmaudio
 		{
 			return SecondsF{ 0.0 };
 		}
-		const double scaledTime = BASS_ChannelBytes2Seconds(m_hStream, BASS_ChannelGetPosition(m_hStream, BASS_POS_BYTE));
-		return SecondsF{ scaledTime / m_playbackSpeed };
+		const double scaledTime = BASS_ChannelBytes2Seconds(m_hStream, detail::OutputChannelGetPosition(m_hStream));
+		const double raw = scaledTime / m_playbackSpeed;
+		if constexpr (KSM_LAZER_TIMING)
+		{
+			if (!IsASIOActive()) // ASIO has its own clock (KSM_ASIO_AUDIBLE_BLOCK_FIX, BGM::update)
+			{
+				// Interpolated clock (like osu!framework's InterpolatingFramedClock): between BASS's position steps the
+				// clock runs on the wall clock, pulled toward the reported position with an 80 ms half-life, snaps if
+				// it is off by more than 40 ms, and never runs backward.
+				const auto now = std::chrono::steady_clock::now();
+				if (!isPlaying() || m_clockRawSec < 0.0)
+				{
+					m_clockSec = raw;
+				}
+				else
+				{
+					const double dt = std::chrono::duration<double>(now - m_clockWall).count();
+					double t = m_clockSec + dt;
+					if (std::abs(t - raw) > 0.040)
+					{
+						t = raw;
+					}
+					else
+					{
+						t += (raw - t) * (1.0 - std::exp2(-dt / 0.080));
+					}
+					m_clockSec = (std::max)(t, m_clockSec);
+				}
+				m_clockRawSec = raw;
+				m_clockWall = now;
+				return SecondsF{ m_clockSec };
+			}
+		}
+		return SecondsF{ raw };
 	}
 
 	void Stream::seekPosSec(SecondsF time) const
 	{
+		++m_generation;
+		m_clockRawSec = -1.0; // the interpolated clock restarts from the new position
 		const double scaledTime = time.count() * m_playbackSpeed;
-		BASS_ChannelSetPosition(m_hStream, BASS_ChannelSeconds2Bytes(m_hStream, scaledTime), BASS_POS_BYTE);
+		detail::OutputChannelSetPosition(m_hStream, BASS_ChannelSeconds2Bytes(m_hStream, scaledTime));
+	}
+
+	AudioClockSnapshot Stream::clockSnapshot() const
+	{
+		ksmaudio::qa::Scope qaScope{ "Stream.clockSnapshot", false };
+		OutputBatchLock lock;
+		AudioClockSnapshot value;
+		value.playing = isPlaying();
+		value.generation = (detail::OutputGeneration() << 32) + m_generation;
+		if (!m_hStream || m_playbackSpeed <= 0)
+			return value;
+		const QWORD rendered = detail::OutputChannelGetRenderPosition(m_hStream);
+		const QWORD audible = detail::OutputChannelGetPosition(m_hStream);
+		if (rendered == static_cast<QWORD>(-1) || audible == static_cast<QWORD>(-1))
+			return value;
+		value.outputFrame = detail::OutputFrame();
+		value.valid = true;
+		value.sinceCallbackSec = IsASIOActive() ? detail::SecondsSinceOutputCallback() : 0.0;
+		value.audiblePositionSec = BASS_ChannelBytes2Seconds(m_hStream, audible) / m_playbackSpeed;
+		value.renderPositionSec = IsASIOActive() ? BASS_ChannelBytes2Seconds(m_hStream, rendered) / m_playbackSpeed : value.audiblePositionSec;
+		return value;
 	}
 
 	Duration Stream::duration() const
@@ -245,12 +472,31 @@ namespace ksmaudio
 
 	HDSP Stream::addAudioEffect(AudioEffect::IAudioEffect* pAudioEffect, int priority) const
 	{
-		return BASS_ChannelSetDSP(m_hStream, ProcessAudioEffect, pAudioEffect, priority);
+		OutputBatchLock callbackBoundary;
+		const HDSP native = BASS_ChannelSetDSP(m_hStream, ProcessAudioEffect, pAudioEffect, priority);
+		if (!native)
+			return 0;
+		const HDSP id = m_nextEffect++;
+		m_effects.emplace(id, EffectRegistration{ pAudioEffect, priority, native });
+		return id;
 	}
 
 	void Stream::removeAudioEffect(HDSP hDSP) const
 	{
-		BASS_ChannelRemoveDSP(m_hStream, hDSP);
+		ksmaudio::qa::Scope qaScope{ "Stream.removeAudioEffect", true };
+		OutputBatchLock callbackBoundary;
+		const auto it = m_effects.find(hDSP);
+		if (it == m_effects.end())
+			return;
+		qa::Call("BASS_ChannelRemoveDSP", m_hStream, [&]
+				 {
+					 return BASS_ChannelRemoveDSP(m_hStream, it->second.native);
+				 },
+				 []
+				 {
+					 return BASS_ErrorGetCode();
+				 });
+		m_effects.erase(it);
 	}
 
 	void Stream::setFadeIn(Duration duration) const
@@ -280,10 +526,10 @@ namespace ksmaudio
 		applyVolume();
 		setFadeOut(duration);
 	}
-	
+
 	bool Stream::isPlaying() const
 	{
-		const DWORD status = BASS_ChannelIsActive(m_hStream);
+		const DWORD status = detail::OutputChannelIsActive(m_hStream);
 		return status == BASS_ACTIVE_PLAYING || status == BASS_ACTIVE_STALLED;
 	}
 
@@ -348,6 +594,8 @@ namespace ksmaudio
 
 	SecondsF Stream::latency() const
 	{
+		if (IsASIOActive())
+			return SecondsF{ GetAudioOutputStatus().latencySec };
 		DWORD playbuf = BASS_ChannelGetData(m_hStream, NULL, BASS_DATA_AVAILABLE);
 		if (playbuf != (DWORD)-1)
 		{
@@ -358,16 +606,24 @@ namespace ksmaudio
 
 	void Stream::lockBegin() const
 	{
+		ksmaudio::qa::Scope qaScope{ "Stream.wait_lockBegin", false };
+		// Match callback lock order: output boundary, then source. Preview/FX callers
+		// can seek/play inside this lock without inverting the ASIO lock hierarchy.
+		if (IsASIOActive())
+			detail::LockOutput();
+		qa::Scope channelLock{ "BASS_ChannelLock.wait" };
 		BASS_ChannelLock(m_hStream, TRUE);
 	}
 
 	void Stream::lockEnd() const
 	{
 		BASS_ChannelLock(m_hStream, FALSE);
+		if (IsASIOActive())
+			detail::UnlockOutput();
 	}
 
 	DWORD Stream::getData(void* buffer, DWORD length)
 	{
-		return BASS_ChannelGetData(m_hStream, buffer, length);
+		return detail::OutputChannelGetData(m_hStream, buffer, length);
 	}
 }

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <unordered_map>
 #include "AudioEffect/AudioEffectBus.hpp"
 
@@ -21,10 +21,9 @@ namespace ksmaudio
 
 		StreamWithEffects& operator=(const StreamWithEffects&) = delete;
 
-		// Note: Move is not allowed because AudioEffectBus holds the address of m_stream.
-		StreamWithEffects(StreamWithEffects&&) = delete;
+		StreamWithEffects(StreamWithEffects&& other) noexcept;
 
-		StreamWithEffects& operator=(StreamWithEffects&&) = delete;
+		StreamWithEffects& operator=(StreamWithEffects&& other) noexcept;
 
 		void play() const;
 
@@ -35,6 +34,10 @@ namespace ksmaudio
 		void updateManually() const;
 
 		SecondsF posSec() const;
+		AudioClockSnapshot clockSnapshot() const
+		{
+			return m_stream.clockSnapshot();
+		}
 
 		void seekPosSec(SecondsF timeSec) const;
 

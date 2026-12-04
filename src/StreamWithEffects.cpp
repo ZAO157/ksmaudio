@@ -1,4 +1,4 @@
-#include "ksmaudio/StreamWithEffects.hpp"
+﻿#include "ksmaudio/StreamWithEffects.hpp"
 
 namespace ksmaudio
 {
@@ -12,6 +12,24 @@ namespace ksmaudio
 	StreamWithEffects::StreamWithEffects(const std::string& filePath, double volume, bool enableCompressor, bool preload, double playbackSpeed, bool decode)
 		: m_stream(filePath, volume, enableCompressor, preload, false, playbackSpeed, decode)
 	{
+	}
+
+	StreamWithEffects::StreamWithEffects(StreamWithEffects&& other) noexcept
+		: m_stream(std::move(other.m_stream)), m_audioEffectBuses(std::move(other.m_audioEffectBuses))
+	{
+		for (auto& bus : m_audioEffectBuses)
+			bus->rebindStream(&m_stream);
+	}
+	StreamWithEffects& StreamWithEffects::operator=(StreamWithEffects&& other) noexcept
+	{
+		if (this == &other)
+			return *this;
+		m_audioEffectBuses.clear(); // Remove old registrations before replacing the stream.
+		m_stream = std::move(other.m_stream);
+		m_audioEffectBuses = std::move(other.m_audioEffectBuses);
+		for (auto& bus : m_audioEffectBuses)
+			bus->rebindStream(&m_stream);
+		return *this;
 	}
 
 	void StreamWithEffects::play() const

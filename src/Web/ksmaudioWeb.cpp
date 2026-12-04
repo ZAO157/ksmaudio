@@ -1,4 +1,4 @@
-#include "ksmaudio/ksmaudio.hpp"
+﻿#include "ksmaudio/ksmaudio.hpp"
 
 #ifdef KSMAUDIO_BACKEND_WEB
 
@@ -6,9 +6,48 @@
 
 namespace ksmaudio
 {
-	bool Init([[maybe_unused]] void* hWnd, [[maybe_unused]] AudioBackend audioBackend)
+	bool Init([[maybe_unused]] void* hWnd, [[maybe_unused]] AudioBackend audioBackend, [[maybe_unused]] const std::string& asioDriver, [[maybe_unused]] bool allowFallback)
 	{
 		return web::Engine().init();
+	}
+
+	AudioLatencySnapshot GetAudioLatencySnapshot()
+	{
+		return {};
+	}
+	AudioOutputChangeResult ApplyOutputChange(void*, const AudioOutputRequest&)
+	{
+		return {};
+	}
+	void SetOutputTransitionGain(double)
+	{
+	}
+	void CancelScheduledSounds()
+	{
+	}
+	OutputBatchLock::OutputBatchLock()
+		: m_locked(false)
+	{
+	}
+	OutputBatchLock::~OutputBatchLock()
+	{
+	}
+	std::vector<std::string> GetASIODrivers()
+	{
+		return {};
+	}
+	const AudioOutputStatus& GetAudioOutputStatus()
+	{
+		static const AudioOutputStatus status{};
+		return status;
+	}
+	bool IsASIOActive()
+	{
+		return false;
+	}
+	std::string GetAudioOutputFailure()
+	{
+		return {};
 	}
 
 	void Terminate()

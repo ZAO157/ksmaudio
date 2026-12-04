@@ -1,4 +1,4 @@
-#include "ksmaudio/AudioEffect/ParamController.hpp"
+﻿#include "ksmaudio/AudioEffect/ParamController.hpp"
 #include <utility>
 
 namespace ksmaudio::AudioEffect
@@ -37,12 +37,19 @@ namespace ksmaudio::AudioEffect
 	}
 
 	ParamController::ParamController(const ParamValueSetDict& baseParams,
-		const std::unordered_map<ParamID, std::map<float, ValueSet>>& baseParamChanges)
-		: m_baseParams(baseParams)
-		, m_baseParamChanges(CreateBaseParamChanges(baseParamChanges))
+									 const std::unordered_map<ParamID, std::map<float, ValueSet>>& baseParamChanges)
+		: m_baseParams(baseParams), m_baseParamChanges(CreateBaseParamChanges(baseParamChanges))
 	{
 	}
 
+	void ParamController::rewind(float timeSec)
+	{
+		for (auto& [_, timeline] : m_baseParamChanges)
+			timeline.rewind(timeSec);
+		m_overrideParams.clear();
+		m_timeSec = timeSec;
+		refreshCurrentParams(timeSec);
+	}
 	bool ParamController::update(float timeSec)
 	{
 		if (timeSec < m_timeSec)

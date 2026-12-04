@@ -158,6 +158,15 @@
     <ClInclude Include="include\ksmaudio\AudioEffect\Params\PitchShiftParams.hpp">
       <Filter>Header Files\AudioEffect\Params</Filter>
     </ClInclude>
+    <ClInclude Include="src\AsioOutput.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="src\OutputResources.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="include\ksmaudio\MasterLimiter.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\ksmaudio.cpp">
@@ -219,6 +228,12 @@
     </ClCompile>
     <ClCompile Include="src\AudioEffect\DSP\PitchShiftDSP.cpp">
       <Filter>Source Files\AudioEffect\DSP</Filter>
+    </ClCompile>
+    <ClCompile Include="src\AudioEffect\AudioEffectParamSpec.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="src\AudioEffect\AudioEffectParamValidator.cpp">
+      <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

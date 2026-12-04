@@ -6,11 +6,12 @@ namespace ksmaudio::AudioEffect
 	namespace
 	{
 		// 1フレームあたりの再生速度の減衰量
-		// TODO: powの計算コストが高いかも知れない。テーブル化する？
-		float SlowDownFactor(float speedParam, std::size_t framesSinceTrigger, float sampleRateScale)
+		// decay = 2.5^(-framesSinceTrigger / 8000 / sampleRateScale): kept as a running product (one
+		// multiplication per frame instead of a pow)
+		float SlowDownFactor(float speedParam, double decay)
 		{
 			const float scale = (std::max)(speedParam * 100, 0.0f) + 1.0f;
-			const float rate = std::pow(2.5f, -static_cast<float>(framesSinceTrigger) / 8000.0f / sampleRateScale) + 0.5f;
+			const float rate = static_cast<float>(decay) + 0.5f;
 			return scale * rate / 500000.0f;
 		}
 
@@ -35,7 +36,13 @@ namespace ksmaudio::AudioEffect
 		{
 			if (params.trigger)
 			{
-				m_currentPlaySpeed -= SlowDownFactor(params.speed, m_framesSinceTrigger, sampleRateScale);
+				if (sampleRateScale != m_decayStepScale)
+				{
+					m_decayStep = std::pow(2.5, -1.0 / 8000.0 / static_cast<double>(sampleRateScale));
+					m_decayStepScale = sampleRateScale;
+				}
+				m_currentPlaySpeed -= SlowDownFactor(params.speed, m_decay);
+				m_decay *= m_decayStep;
 				if (m_currentPlaySpeed < 0.0f)
 				{
 					m_currentPlaySpeed = 0.0f;
@@ -54,6 +61,7 @@ namespace ksmaudio::AudioEffect
 		{
 			m_currentPlaySpeed = 1.0f;
 			m_framesSinceTrigger = 0U;
+			m_decay = 1.0;
 		}
 	}
 

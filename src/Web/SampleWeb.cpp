@@ -1,4 +1,4 @@
-#include "ksmaudio/Sample.hpp"
+﻿#include "ksmaudio/Sample.hpp"
 
 #ifdef KSMAUDIO_BACKEND_WEB
 
@@ -8,6 +8,14 @@
 
 namespace ksmaudio
 {
+	bool Sample::schedulePlay(std::uint64_t, double) const
+	{
+		return false;
+	}
+	void Sample::cancelScheduled() const
+	{
+	}
+
 	class Sample::Impl : public web::IMixSource
 	{
 	private:
@@ -94,10 +102,10 @@ namespace ksmaudio
 			if (pTargetVoice == nullptr)
 			{
 				const auto it = std::max_element(m_voices.begin(), m_voices.end(),
-					[](const Voice& a, const Voice& b)
-					{
-						return a.cursorFrame < b.cursorFrame;
-					});
+												 [](const Voice& a, const Voice& b)
+												 {
+													 return a.cursorFrame < b.cursorFrame;
+												 });
 				pTargetVoice = &(*it);
 			}
 

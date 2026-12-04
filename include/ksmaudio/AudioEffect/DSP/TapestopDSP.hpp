@@ -12,6 +12,9 @@ namespace ksmaudio::AudioEffect
         private:
 			std::size_t m_framesSinceTrigger = 0U;
 			float m_currentPlaySpeed = 1.0f;
+			double m_decay = 1.0;         // 2.5^(-framesSinceTrigger / 8000 / sampleRateScale)
+			double m_decayStep = 0.0;     // its factor per frame
+			float m_decayStepScale = 0.0f; // sampleRateScale m_decayStep was computed for
 
         public:
             float nextSpeed(const TapestopDSPParams& params, float sampleRateScale);

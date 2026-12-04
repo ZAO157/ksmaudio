@@ -1,23 +1,42 @@
+﻿#include "ksmaudio/Diagnostics.hpp"
 #include "ksmaudio/AudioEffect/AudioEffectBus.hpp"
+
+namespace
+{
+	struct EffectStateLock
+	{
+		ksmaudio::Stream* stream;
+		explicit EffectStateLock(ksmaudio::Stream* value)
+			: stream(value)
+		{
+			stream->lockBegin();
+		}
+		~EffectStateLock()
+		{
+			stream->lockEnd();
+		}
+	};
+}
 
 namespace ksmaudio::AudioEffect
 {
 	AudioEffectBus::AudioEffectBus(bool isLaser, Stream* pStream)
-		: m_isLaser(isLaser)
-		, m_pStream(pStream)
+		: m_isLaser(isLaser), m_pStream(pStream)
 	{
 	}
 
 	AudioEffectBus::~AudioEffectBus()
-    {
+	{
+		ksmaudio::qa::Scope qaScope{ "DSP.bus.destroy", true };
 		for (const auto& hDSP : m_hDSPs)
 		{
 			m_pStream->removeAudioEffect(hDSP);
 		}
-    }
+	}
 
 	void AudioEffectBus::updateByFX(const AudioEffect::Status& status, const ActiveAudioEffectDict& activeAudioEffectDict)
 	{
+		const EffectStateLock stateLock{ m_pStream };
 		assert(!m_isLaser);
 
 		// Update override params
@@ -62,6 +81,7 @@ namespace ksmaudio::AudioEffect
 
 	void AudioEffectBus::updateByLaser(const AudioEffect::Status& status, std::optional<std::size_t> activeAudioEffectIdx)
 	{
+		const EffectStateLock stateLock{ m_pStream };
 		assert(m_isLaser);
 
 		// Update override params
@@ -106,14 +126,29 @@ namespace ksmaudio::AudioEffect
 
 	void AudioEffectBus::setBypass(bool bypass)
 	{
+		const EffectStateLock stateLock{ m_pStream };
 		for (const auto& audioEffect : m_audioEffects)
 		{
 			audioEffect->setBypass(bypass);
 		}
 	}
 
+	void AudioEffectBus::rewind(float timeSec)
+	{
+		const EffectStateLock stateLock{ m_pStream };
+		m_activeAudioEffectIdxs.clear();
+		for (std::size_t i = 0; i < m_audioEffects.size(); ++i)
+		{
+			m_paramControllers[i].rewind(timeSec);
+			for (const auto& [id, value] : m_paramControllers[i].currentParams())
+				m_audioEffects[i]->setParamValueSet(id, value);
+			m_audioEffects[i]->reset();
+			m_audioEffects[i]->setBypass(true);
+		}
+	}
 	void AudioEffectBus::reset()
 	{
+		const EffectStateLock stateLock{ m_pStream };
 		for (const auto& audioEffect : m_audioEffects)
 		{
 			audioEffect->reset();

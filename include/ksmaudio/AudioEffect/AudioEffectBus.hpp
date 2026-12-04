@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <memory>
 #include <array>
 #include <set>
@@ -24,11 +24,11 @@ namespace ksmaudio::AudioEffect
 	};
 	using ActiveAudioEffectDict = std::unordered_map<std::size_t, ActiveAudioEffectInvocation>;
 
-    class AudioEffectBus
-    {
+	class AudioEffectBus
+	{
 	private:
 		const bool m_isLaser; // TODO: なるべく型で区別したい
-		Stream* const m_pStream;
+		Stream* m_pStream;
 		std::vector<std::unique_ptr<AudioEffect::IAudioEffect>> m_audioEffects;
 		std::vector<HDSP> m_hDSPs;
 		std::vector<ParamController> m_paramControllers;
@@ -39,6 +39,10 @@ namespace ksmaudio::AudioEffect
 		AudioEffectBus(bool isLaser, Stream* pStream);
 
 		~AudioEffectBus();
+		void rebindStream(Stream* stream)
+		{
+			m_pStream = stream;
+		}
 
 		// ロングFXによる更新
 		void updateByFX(const AudioEffect::Status& status, const ActiveAudioEffectDict& activeAudioEffectDict);
@@ -48,9 +52,9 @@ namespace ksmaudio::AudioEffect
 
 		template <typename T>
 		void emplaceAudioEffect(const std::string& name,
-			const std::unordered_map<ParamID, ValueSet>& params = {},
-			const std::unordered_map<ParamID, std::map<float, ValueSet>>& paramChanges = {},
-			const std::set<float>& updateTriggerTiming = {})
+								const std::unordered_map<ParamID, ValueSet>& params = {},
+								const std::unordered_map<ParamID, std::map<float, ValueSet>>& paramChanges = {},
+								const std::set<float>& updateTriggerTiming = {})
 			requires std::derived_from<T, AudioEffect::IAudioEffect>
 		{
 			if (m_nameIdxDict.contains(name))
@@ -85,9 +89,9 @@ namespace ksmaudio::AudioEffect
 
 		template <typename T>
 		void emplaceAudioEffect(const std::string& name,
-			const std::map<std::string, std::string>& params,
-			const std::unordered_map<std::string, std::map<float, std::string>>& paramChanges = {},
-			const std::set<float>& updateTriggerTiming = {})
+								const std::map<std::string, std::string>& params,
+								const std::unordered_map<std::string, std::map<float, std::string>>& paramChanges = {},
+								const std::set<float>& updateTriggerTiming = {})
 			requires std::derived_from<T, AudioEffect::IAudioEffect>
 		{
 			emplaceAudioEffect<T>(name, StrDictToParamValueSetDict(params), StrTimelineToValueSetTimeline(paramChanges), updateTriggerTiming);
@@ -97,6 +101,7 @@ namespace ksmaudio::AudioEffect
 
 		// シークで時間が飛んだ場合に全エフェクトのDSPの内部状態を初期化
 		void reset();
+		void rewind(float timeSec);
 
 		bool audioEffectContainsName(const std::string& name) const;
 
@@ -106,5 +111,5 @@ namespace ksmaudio::AudioEffect
 		// このバスのインデックスから名前を取得し、otherBusでその名前に対応するインデックスを返す
 		// otherBusに同じ名前のエフェクトが存在しない場合はstd::nulloptを返す
 		std::optional<std::size_t> convertIdxToOtherBus(std::size_t idx, const AudioEffectBus& otherBus) const;
-    };
+	};
 }

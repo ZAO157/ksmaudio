@@ -6,6 +6,14 @@
 #include <iostream>
 #include "ksmaudio/AudioEffect/detail/WaveLengthUtils.hpp"
 
+// KSM_PITCH_GRID (default true): pitch values written without a decimal point ("12") are snapped
+// to whole semitones (floor), so a laser sweep moves in semitone steps, as in the official game.
+// Build with KSM_PITCH_GRID=false to sweep them continuously like "12.0". Values written with a
+// decimal point are continuous either way.
+#ifndef KSM_PITCH_GRID
+#define KSM_PITCH_GRID true
+#endif
+
 namespace ksmaudio::AudioEffect
 {
 	namespace
@@ -435,8 +443,16 @@ namespace ksmaudio::AudioEffect
 			}
 			else
 			{
-				// Quantized
-				return std::floor(-lerped - 48.0f);
+				// Quantized (KSM_PITCH_GRID) or continuous
+				constexpr bool kPitchGrid = KSM_PITCH_GRID;
+				if constexpr (kPitchGrid)
+				{
+					return std::floor(-lerped - 48.0f);
+				}
+				else
+				{
+					return -lerped - 48.0f;
+				}
 			}
 		}
 

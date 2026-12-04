@@ -1,4 +1,4 @@
-#include "ksmaudio/Stream.hpp"
+﻿#include "ksmaudio/Stream.hpp"
 
 #ifdef KSMAUDIO_BACKEND_WEB
 
@@ -37,8 +37,7 @@ namespace
 
 	public:
 		Compressor()
-			: m_attackCoeff(std::exp(-1.0f / (kCompressorAttackMs * 0.001f * web::kEngineSampleRate)))
-			, m_releaseCoeff(std::exp(-1.0f / (kCompressorReleaseMs * 0.001f * web::kEngineSampleRate)))
+			: m_attackCoeff(std::exp(-1.0f / (kCompressorAttackMs * 0.001f * web::kEngineSampleRate))), m_releaseCoeff(std::exp(-1.0f / (kCompressorReleaseMs * 0.001f * web::kEngineSampleRate)))
 		{
 		}
 
@@ -92,6 +91,15 @@ namespace
 
 namespace ksmaudio
 {
+	AudioClockSnapshot Stream::clockSnapshot() const
+	{
+		AudioClockSnapshot c;
+		c.audiblePositionSec = c.renderPositionSec = posSec().count();
+		c.playing = isPlaying();
+		c.valid = true;
+		return c;
+	}
+
 	class Stream::Impl : public web::IMixSource
 	{
 	private:
@@ -136,10 +144,10 @@ namespace ksmaudio
 		{
 			// 優先度の降順を保ち、同順位では後から追加した方を後ろに挿入(BASSと同じ呼び出し順)
 			const auto it = std::find_if(m_dspChain.begin(), m_dspChain.end(),
-				[&entry](const DSPEntry& e)
-				{
-					return e.priority < entry.priority;
-				});
+										 [&entry](const DSPEntry& e)
+										 {
+											 return e.priority < entry.priority;
+										 });
 			m_dspChain.insert(it, entry);
 		}
 
@@ -176,8 +184,7 @@ namespace ksmaudio
 
 	public:
 		Impl(const std::string& filePath, double volume, bool enableCompressor, bool loop)
-			: m_loop(loop)
-			, m_volume(volume)
+			: m_loop(loop), m_volume(volume)
 		{
 			ma_decoder_config config = ma_decoder_config_init(ma_format_f32, web::kEngineNumChannels, web::kEngineSampleRate);
 			m_decoderOk = ma_decoder_init_file(filePath.c_str(), &config, &m_decoder) == MA_SUCCESS;
@@ -357,10 +364,10 @@ namespace ksmaudio
 			web::Engine().lock();
 			m_dspChain.erase(
 				std::remove_if(m_dspChain.begin(), m_dspChain.end(),
-					[hDSP](const DSPEntry& e)
-					{
-						return e.type == DSPType::UserEffect && e.handle == hDSP;
-					}),
+							   [hDSP](const DSPEntry& e)
+							   {
+								   return e.type == DSPType::UserEffect && e.handle == hDSP;
+							   }),
 				m_dspChain.end());
 			web::Engine().unlock();
 		}

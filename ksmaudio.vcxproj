@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32">
@@ -15,6 +15,14 @@
     </ProjectConfiguration>
     <ProjectConfiguration Include="Release|x64">
       <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="View|Win32">
+      <Configuration>View</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="View|x64">
+      <Configuration>View</Configuration>
       <Platform>x64</Platform>
     </ProjectConfiguration>
   </ItemGroup>
@@ -42,15 +50,21 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
     <ConfigurationType>StaticLibrary</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset>ClangCL</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
     <ConfigurationType>StaticLibrary</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset>ClangCL</PlatformToolset>
     <WholeProgramOptimization>true</WholeProgramOptimization>
     <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Label="Configuration" Condition="'$(Configuration)|$(Platform)'=='View|Win32'">
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Label="Configuration" Condition="'$(Configuration)|$(Platform)'=='View|x64'">
+    <PlatformToolset>v145</PlatformToolset>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <ImportGroup Label="ExtensionSettings">
@@ -128,6 +142,7 @@
       <AdditionalIncludeDirectories>$(ProjectDir)include;$(ProjectDir)ThirdParty_Windows\bass;$(ProjectDir)ThirdParty_Windows\bass_fx;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <LanguageStandard_C>stdclatest</LanguageStandard_C>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -149,7 +164,13 @@
       <LanguageStandard>stdcpplatest</LanguageStandard>
       <AdditionalIncludeDirectories>$(ProjectDir)include;$(ProjectDir)ThirdParty_Windows\bass;$(ProjectDir)ThirdParty_Windows\bass_fx;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
-      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/utf-8 /clang:-O3 /clang:-flto=thin /Gw /DKSM_DLAY_REVERB=true /DKSM_PITCH_GRID=false /DKSM_LAZER_TIMING=true /DKSM_LAZER_DEVICE_BUFFER=10 /DKSM_LAZER_MUSIC_BUFFER=0 /DKSM_HARMONIC_PEAKING=false /DKSM_LAZER_FAST_SE=false %(AdditionalOptions)</AdditionalOptions>
+      <LanguageStandard_C>stdclatest</LanguageStandard_C>
+      <Optimization>Custom</Optimization>
+      <InlineFunctionExpansion>AnySuitable</InlineFunctionExpansion>
+      <OmitFramePointers>false</OmitFramePointers>
+      <StringPooling>true</StringPooling>
+      <EnableEnhancedInstructionSet>AdvancedVectorExtensions2</EnableEnhancedInstructionSet>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -162,7 +183,17 @@
       <AdditionalDependencies>bass.lib;bass_fx.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Lib>
   </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='View|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(ProjectDir)include;$(ProjectDir)ThirdParty_Windows\bass;$(ProjectDir)ThirdParty_Windows\bass_fx;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <LanguageStandard>stdcpplatest</LanguageStandard>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="include\ksmaudio\MasterLimiter.hpp" />
+    <ClInclude Include="src\AsioOutput.hpp" />
+    <ClInclude Include="src\OutputResources.hpp" />
     <ClInclude Include="include\ksmaudio\AudioEffect\AudioEffect.hpp" />
     <ClInclude Include="include\ksmaudio\AudioEffect\AudioEffectBus.hpp" />
     <ClInclude Include="include\ksmaudio\AudioEffect\AudioEffectParam.hpp" />
@@ -209,6 +240,8 @@
   <ItemGroup>
     <ClCompile Include="src\AudioEffect\AudioEffectBus.cpp" />
     <ClCompile Include="src\AudioEffect\AudioEffectParam.cpp" />
+    <ClCompile Include="src\AudioEffect\AudioEffectParamSpec.cpp" />
+    <ClCompile Include="src\AudioEffect\AudioEffectParamValidator.cpp" />
     <ClCompile Include="src\AudioEffect\detail\WaveLengthUtils.cpp" />
     <ClCompile Include="src\AudioEffect\DSP\BitcrusherDSP.cpp" />
     <ClCompile Include="src\AudioEffect\DSP\FlangerDSP.cpp" />
