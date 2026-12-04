@@ -12,6 +12,8 @@ namespace ksmaudio
 	using SecondsF = std::chrono::duration<double>;
 	using Duration = SecondsF;
 
+	class BgmCompressor;
+
 	class Stream
 	{
 	private:
@@ -25,6 +27,11 @@ namespace ksmaudio
 		bool m_muted;
 		bool m_decode;
 		HFX m_hVolumeAmplifyFX = 0; // 100%超音量用のBASS_FX_BFX_VOLUMEエフェクト
+		std::unique_ptr<BgmCompressor> m_compressor; // music compressor (KSM_BGM_COMPRESSOR; null otherwise); same layout either way
+		// interpolated clock (KSM_LAZER_TIMING; unused otherwise, same layout either way)
+		mutable double m_clockSec = 0.0;
+		mutable double m_clockRawSec = -1.0;
+		mutable std::chrono::steady_clock::time_point m_clockWall{};
 #else
 		class Impl;
 		std::unique_ptr<Impl> m_impl;

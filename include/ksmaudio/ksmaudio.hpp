@@ -39,4 +39,20 @@ namespace ksmaudio
 	/// @brief マスターボリュームを設定
 	/// @param volume 音量(0.0〜1.0)
 	void SetMasterVolume(double volume);
+
+	/// @brief Re-attach the master limiter if BASS freed the device mix stream (output format change).
+	/// Cheap when already attached; called when a Stream is created.
+	void EnsureMasterLimiter();
+
+	/// @brief Extra output delay added by the master limiter in seconds (0 when it is not attached)
+	[[nodiscard]]
+	double MasterLimiterDelaySec();
+
+	/// @brief Smallest master limiter gain since the previous call (1 = no limiting); for metering/logging
+	[[nodiscard]]
+	float TakeMasterLimiterMinGain();
+
+	/// @brief How early sound effects are started before their audible time, in seconds.
+	/// Official: fixed 70 ms on Windows, 35 ms elsewhere. KSM_LAZER_TIMING: KSM_LAZER_SE_LEAD_MS (same default).
+	double SELatencySec();
 }

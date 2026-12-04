@@ -3,6 +3,17 @@
 #include <fstream>
 #include <optional>
 #include "ksmaudio/ksmaudio.hpp"
+#include "ksmaudio/BgmCompressor.hpp"
+#include "ksmaudio/DenormalGuard.hpp"
+
+// KSM_BGM_COMPRESSOR (default true): the music track compressor (BgmCompressor.hpp, Claude's model of Pro-C 3 with
+// ZAO's settings, threshold 0 dBFS) at the end of the music stream, then the 0.8 trim. false: the trim only.
+// Read only in this file (Stream.hpp has the same layout either way).
+#include "LazerTiming.hpp" // KSM_LAZER_TIMING / KSM_LAZER_BUFFER
+
+#ifndef KSM_BGM_COMPRESSOR
+#define KSM_BGM_COMPRESSOR true
+#endif
 
 namespace
 {
@@ -12,30 +23,21 @@ namespace
 			std::u8string_view(reinterpret_cast<const char8_t*>(utf8Str.data()), utf8Str.size()));
 	}
 
-	// コンプレッサーのパラメータ値
-	// HSP版: https://github.com/kshootmania/ksm-v1/blob/461901f1e925cb8cb474fd02726084cfca9ec3d4/kshootmania.hsp#L792
-	// (音割れ改善のためにHSP版から変更している)
-	constexpr BASS_BFX_COMPRESSOR2 kCompressorFXParams
-	{
-		.fGain = 18.0f,
-		.fThreshold = -24.0f,
-		.fRatio = 5.0f,
-		.fAttack = 1.0f, // ※ms単位(44サンプル)
-		.fRelease = 20.0f, // ※ms単位(882サンプル)
-		.lChannel = BASS_BFX_CHANALL,
-	};
-
-	// コンプレッサーの前段の音量変更のパラメータ値
-	constexpr BASS_BFX_VOLUME kVolumeFXParams
-	{
-		.lChannel = BASS_BFX_CHANALL,
-		.fVolume = 0.1f,
-	};
+	// The official BASS_FX compressor (pre-volume 0.1, threshold -24 dB, ratio 5, attack 1 ms, release 20 ms, gain
+	// +18 dB; HSP version: kshootmania.hsp#L792) is replaced by BgmCompressor (KSM_BGM_COMPRESSOR) and the music trim.
 
 	// 各エフェクトの優先順位
 	constexpr int kCompressorFXPriority = 0;
 	constexpr int kVolumeAmplifyFXPriority = 5;
 	constexpr int kVolumeFXPriority = 10;
+
+	// BgmCompressor runs where the official compressor ran (after the effects and the volume FX), the trim after it
+	constexpr int kBgmCompressorPriority = kCompressorFXPriority;
+	constexpr int kTrimAfterCompressorPriority = kCompressorFXPriority - 1;
+
+	// Music trim used instead of the compressor: about -1.94 dB, close to the compressor path's
+	// net gain on quiet passages (-20 dB + 18 dB), which keeps the music/hitsound balance.
+	constexpr float kMusicTrim = 0.8f;
 
 	std::unique_ptr<std::vector<char>> Preload(const std::string& filePath)
 	{
@@ -84,8 +86,16 @@ namespace
 		return info;
 	}
 
+	void CALLBACK ProcessBgmCompressor(HDSP, DWORD, void* buffer, DWORD length, void* user)
+	{
+		const ksmaudio::detail::DenormalGuard denormalGuard;
+		auto* pCompressor = static_cast<ksmaudio::BgmCompressor*>(user);
+		pCompressor->process(static_cast<float*>(buffer), length / sizeof(float) / pCompressor->numChannels());
+	}
+
 	void ProcessAudioEffect(HDSP handle, DWORD channel, void* buffer, DWORD length, void* user)
 	{
+		const ksmaudio::detail::DenormalGuard denormalGuard; // no subnormal stalls in the effects' filters after silence
 		const auto pAudioEffect = reinterpret_cast<ksmaudio::AudioEffect::IAudioEffect*>(user);
 		const auto pData = reinterpret_cast<float*>(buffer);
 		pAudioEffect->process(pData, length / sizeof(float));
@@ -101,7 +111,7 @@ namespace
 			}
 			return 0.0;
 		}();
-		return latencySec;
+		return latencySec + ksmaudio::MasterLimiterDelaySec(); // the master limiter delays everything by its lookahead
 	}
 }
 
@@ -141,15 +151,43 @@ namespace ksmaudio
 		// 音量を設定
 		applyVolume();
 
+		if constexpr (KSM_LAZER_TIMING)
+		{
+			if (!decode)
+			{
+				// short playback buffer (KSM_LAZER_MUSIC_BUFFER ms; 0 = unbuffered, osu!framework's choice, which renders the
+				// music and its effects inside the device thread): effect changes are heard within the buffer
+				BASS_ChannelSetAttribute(m_hStream, BASS_ATTRIB_BUFFER, KSM_LAZER_MUSIC_BUFFER / 1000.0f);
+			}
+		}
+
 		// コンプレッサーを適用
 		if (enableCompressor)
 		{
-			const HFX hCompressorFX = BASS_ChannelSetFX(m_hStream, BASS_FX_BFX_COMPRESSOR2, kCompressorFXPriority);
-			BASS_FXSetParameters(hCompressorFX, &kCompressorFXParams);
-
-			const HFX hVolumeFX = BASS_ChannelSetFX(m_hStream, BASS_FX_BFX_VOLUME, kVolumeFXPriority);
-			BASS_FXSetParameters(hVolumeFX, &kVolumeFXParams);
+			int trimPriority = kVolumeFXPriority;
+			if constexpr (KSM_BGM_COMPRESSOR)
+			{
+				if (m_info.freq > 0 && m_info.chans > 0)
+				{
+					m_compressor = std::make_unique<BgmCompressor>(static_cast<double>(m_info.freq), static_cast<std::size_t>(m_info.chans));
+					if (BASS_ChannelSetDSP(m_hStream, ProcessBgmCompressor, m_compressor.get(), kBgmCompressorPriority) != 0)
+					{
+						trimPriority = kTrimAfterCompressorPriority;
+					}
+					else
+					{
+						m_compressor.reset();
+					}
+				}
+			}
+			// music trim (after the compressor if there is one); peaks are handled by the master limiter
+			const HFX hTrimFX = BASS_ChannelSetFX(m_hStream, BASS_FX_BFX_VOLUME, trimPriority);
+			const BASS_BFX_VOLUME trim{ .lChannel = BASS_BFX_CHANALL, .fVolume = kMusicTrim };
+			BASS_FXSetParameters(hTrimFX, &trim);
 		}
+
+		// re-attach the master limiter if the device mix stream was freed (output format change)
+		EnsureMasterLimiter();
 	}
 
 	Stream::~Stream()
@@ -224,11 +262,41 @@ namespace ksmaudio
 			return SecondsF{ 0.0 };
 		}
 		const double scaledTime = BASS_ChannelBytes2Seconds(m_hStream, BASS_ChannelGetPosition(m_hStream, BASS_POS_BYTE));
-		return SecondsF{ scaledTime / m_playbackSpeed };
+		const double raw = scaledTime / m_playbackSpeed;
+		if constexpr (KSM_LAZER_TIMING)
+		{
+			// Interpolated clock (like osu!framework's InterpolatingFramedClock): the position BASS reports moves in
+			// device-update steps; between them the clock runs on the wall clock and is pulled toward the reported
+			// position with an 80 ms half-life, snaps if it is off by more than 40 ms, and never runs backward.
+			const auto now = std::chrono::steady_clock::now();
+			if (!isPlaying() || m_clockRawSec < 0.0)
+			{
+				m_clockSec = raw;
+			}
+			else
+			{
+				const double dt = std::chrono::duration<double>(now - m_clockWall).count();
+				double t = m_clockSec + dt; // the wall clock in song time (posSec is already divided by the speed)
+				if (std::abs(t - raw) > 0.040)
+				{
+					t = raw;
+				}
+				else
+				{
+					t += (raw - t) * (1.0 - std::exp2(-dt / 0.080));
+				}
+				m_clockSec = (std::max)(t, m_clockSec);
+			}
+			m_clockRawSec = raw;
+			m_clockWall = now;
+			return SecondsF{ m_clockSec };
+		}
+		return SecondsF{ raw };
 	}
 
 	void Stream::seekPosSec(SecondsF time) const
 	{
+		m_clockRawSec = -1.0; // the interpolated clock restarts from the new position
 		const double scaledTime = time.count() * m_playbackSpeed;
 		BASS_ChannelSetPosition(m_hStream, BASS_ChannelSeconds2Bytes(m_hStream, scaledTime), BASS_POS_BYTE);
 	}

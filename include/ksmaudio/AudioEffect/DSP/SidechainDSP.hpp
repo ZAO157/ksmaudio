@@ -13,8 +13,11 @@ namespace ksmaudio::AudioEffect
 		std::size_t m_holdFrames = 0U;
 		std::size_t m_releaseFrames = 0U;
 		std::ptrdiff_t m_framesUntilTrigger = -1;
+		float m_gainDb = 0.0f;        // current gain (dB, <= 0)
+		float m_attackStartDb = 0.0f; // gain when the last trigger came: the attack starts from here
+		bool m_triggered = false;     // false until the first trigger (unity gain)
 
-		float getScale() const;
+		float gainDb(float targetDb) const;
 
 	public:
 		explicit SidechainDSP(const DSPCommonInfo& info);

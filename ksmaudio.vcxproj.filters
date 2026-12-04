@@ -158,6 +158,9 @@
     <ClInclude Include="include\ksmaudio\AudioEffect\Params\PitchShiftParams.hpp">
       <Filter>Header Files\AudioEffect\Params</Filter>
     </ClInclude>
+    <ClInclude Include="include\ksmaudio\MasterLimiter.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\ksmaudio.cpp">

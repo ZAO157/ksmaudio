@@ -42,13 +42,13 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
     <ConfigurationType>StaticLibrary</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset>ClangCL</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
     <ConfigurationType>StaticLibrary</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset>ClangCL</PlatformToolset>
     <WholeProgramOptimization>true</WholeProgramOptimization>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
@@ -128,6 +128,7 @@
       <AdditionalIncludeDirectories>$(ProjectDir)include;$(ProjectDir)ThirdParty_Windows\bass;$(ProjectDir)ThirdParty_Windows\bass_fx;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <LanguageStandard_C>stdclatest</LanguageStandard_C>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -149,7 +150,13 @@
       <LanguageStandard>stdcpplatest</LanguageStandard>
       <AdditionalIncludeDirectories>$(ProjectDir)include;$(ProjectDir)ThirdParty_Windows\bass;$(ProjectDir)ThirdParty_Windows\bass_fx;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
-      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/utf-8 /clang:-O3 /clang:-flto=thin /Gw /DKSM_DLAY_REVERB=true /DKSM_PITCH_GRID=false /DKSM_LAZER_TIMING=true /DKSM_LAZER_DEVICE_BUFFER=10 /DKSM_LAZER_MUSIC_BUFFER=0 /DKSM_HARMONIC_PEAKING=false /DKSM_LAZER_FAST_SE=true %(AdditionalOptions)</AdditionalOptions>
+      <LanguageStandard_C>stdclatest</LanguageStandard_C>
+      <Optimization>Custom</Optimization>
+      <InlineFunctionExpansion>AnySuitable</InlineFunctionExpansion>
+      <OmitFramePointers>false</OmitFramePointers>
+      <StringPooling>true</StringPooling>
+      <EnableEnhancedInstructionSet>AdvancedVectorExtensions2</EnableEnhancedInstructionSet>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -201,6 +208,7 @@
     <ClInclude Include="include\ksmaudio\AudioEffect\Params\TapestopParams.hpp" />
     <ClInclude Include="include\ksmaudio\AudioEffect\Params\WobbleParams.hpp" />
     <ClInclude Include="include\ksmaudio\AudioEffect\ParamController.hpp" />
+    <ClInclude Include="include\ksmaudio\MasterLimiter.hpp" />
     <ClInclude Include="include\ksmaudio\Stream.hpp" />
     <ClInclude Include="include\ksmaudio\ksmaudio.hpp" />
     <ClInclude Include="include\ksmaudio\Sample.hpp" />

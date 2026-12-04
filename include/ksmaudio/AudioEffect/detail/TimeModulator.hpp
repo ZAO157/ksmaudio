@@ -38,7 +38,7 @@ namespace ksmaudio::AudioEffect::detail
             float wet;
             if (m_delaySample > 0.0f)
             {
-                wet = m_ringBuffer.lerpedDelay(m_delaySample, channel);
+                wet = m_ringBuffer.hermiteDelay(m_delaySample, channel);
             }
             else
             {

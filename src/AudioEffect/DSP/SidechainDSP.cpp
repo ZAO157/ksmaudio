@@ -4,23 +4,35 @@
 
 namespace ksmaudio::AudioEffect
 {
-	float SidechainDSP::getScale() const
+	// Ducking envelope of a sidechained compressor, in dB: attack from the gain at the trigger down to the
+	// target (-20 log10(ratio)), hold, then release back to 0 dB. Each segment is linear in dB, i.e.
+	// exponential in amplitude, like a compressor's gain reduction. A trigger during the release (or the
+	// attack/hold) starts the new attack from the current gain, so the gain never jumps.
+	// The times come from the chart (attack_time / hold_time / release_time); release_time defaults to
+	// 1/8, so the release follows the BPM as before.
+	float SidechainDSP::gainDb(float targetDb) const
 	{
-		if (m_cursorFrames < m_attackFrames)
-		{
-			return 1.0f - static_cast<float>(m_cursorFrames) / m_attackFrames;
-		}
-		else if (m_cursorFrames < m_attackFrames + m_holdFrames)
+		if (!m_triggered)
 		{
 			return 0.0f;
 		}
+		if (m_cursorFrames < m_attackFrames)
+		{
+			const float t = static_cast<float>(m_cursorFrames) / static_cast<float>(m_attackFrames);
+			return std::lerp(m_attackStartDb, targetDb, t);
+		}
+		else if (m_cursorFrames < m_attackFrames + m_holdFrames)
+		{
+			return targetDb;
+		}
 		else if (m_cursorFrames < m_attackFrames + m_holdFrames + m_releaseFrames)
 		{
-			return static_cast<float>(m_cursorFrames - (m_attackFrames + m_holdFrames)) / m_releaseFrames;
+			const float t = static_cast<float>(m_cursorFrames - (m_attackFrames + m_holdFrames)) / static_cast<float>(m_releaseFrames);
+			return std::lerp(targetDb, 0.0f, t);
 		}
 		else
 		{
-			return 1.0f;
+			return 0.0f;
 		}
 	}
 
@@ -51,6 +63,8 @@ namespace ksmaudio::AudioEffect
 				{
 					// トリガ更新
 					m_cursorFrames = 0;
+					m_attackStartDb = m_gainDb;
+					m_triggered = true;
 					m_attackFrames = static_cast<std::size_t>(params.attackTime * m_info.sampleRate);
 					m_holdFrames = static_cast<std::size_t>(params.holdTime * m_info.sampleRate);
 					m_releaseFrames = static_cast<std::size_t>(params.releaseTime * m_info.sampleRate);
@@ -58,11 +72,13 @@ namespace ksmaudio::AudioEffect
 				}
 			}
 
-			const float scale = getScale();
-			const float scaleWithRatio = std::lerp(scale, 1.0f, 1.0f / ratio);
+			// ratio r ducks to 1 / r at full depth, as before
+			const float targetDb = -20.0f * std::log10(ratio);
+			m_gainDb = gainDb(targetDb);
+			const float gain = m_gainDb == 0.0f ? 1.0f : std::pow(10.0f, m_gainDb / 20.0f);
 			for (std::size_t channel = 0; channel < m_info.numChannels; ++channel)
 			{
-				*pData *= scaleWithRatio;
+				*pData *= gain;
 				++pData;
 			}
 			++m_cursorFrames;
@@ -88,5 +104,8 @@ namespace ksmaudio::AudioEffect
 	{
 		m_cursorFrames = 0U;
 		m_framesUntilTrigger = -1;
+		m_gainDb = 0.0f;
+		m_attackStartDb = 0.0f;
+		m_triggered = false;
 	}
 }
